@@ -220,7 +220,7 @@ class CaptureThread(QThread):
         
         self.status_update.emit("Parsing chest data...")
         
-        chest_keywords = ['chest', 'crypt', 'vault']
+        chest_keywords = ['chest', 'crypt', 'vault', 'cauldron']
         
         i = 0
         while i < len(text_lines):
@@ -1049,6 +1049,7 @@ class MainWindow(QMainWindow):
         # Instructions
         instructions = QLabel(
             "Review today's captured chest data. Double-click a player name to edit and correct it.\n"
+            "Saved corrections also update this week's and this month's totals.\n"
             "Suspicious names (too short or invalid) are highlighted in yellow."
         )
         instructions.setWordWrap(True)
@@ -1238,6 +1239,15 @@ class MainWindow(QMainWindow):
         self.start_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.log("=== Processing Started ===")
+        
+        # A session stays in the period it was opened in, even past midnight
+        if self.db.session_date.date() != datetime.now().date():
+            opened = self.db.session_date.strftime("%A %Y-%m-%d")
+            self.log(
+                f"NOTE: this session was opened {opened}, so these chests "
+                f"count toward that day and week. Restart the app to begin "
+                f"the new day."
+            )
     
     def stop_capture(self):
         """Stop the capture process"""
@@ -1364,6 +1374,8 @@ class MainWindow(QMainWindow):
             
             # Player name column (editable)
             name_item = QTableWidgetItem(player_name)
+            # Remember the stored name, so saving can tell which rows changed
+            name_item.setData(Qt.ItemDataRole.UserRole, player_name)
             # Highlight suspicious names in yellow
             if len(player_name) < 2 or not any(c.isalnum() for c in player_name):
                 name_item.setBackground(QColor(255, 255, 100))  # Yellow highlight
@@ -1399,48 +1411,51 @@ class MainWindow(QMainWindow):
             item.setBackground(QColor(255, 255, 255))
     
     def save_name_corrections(self):
-        """Save all edited player names back to the database"""
-        import sqlite3
+        """Save edited player names to the daily, weekly and monthly
+        databases. Only rows whose name was actually changed are saved."""
+        corrections = {}
+        for row in range(self.review_table.rowCount()):
+            name_item = self.review_table.item(row, 1)
+            new_name = name_item.text().strip()
+            if new_name == name_item.data(Qt.ItemDataRole.UserRole):
+                continue
+            if not new_name:
+                QMessageBox.warning(
+                    self, "Blank Name",
+                    f"The player name in row {row + 1} is blank. "
+                    f"Nothing has been saved."
+                )
+                return
+            corrections[int(self.review_table.item(row, 0).text())] = new_name
+        
+        if not corrections:
+            QMessageBox.information(self, "No Changes", "No player names have been changed.")
+            return
         
         try:
-            conn = sqlite3.connect(self.db.daily_db)
-            cursor = conn.cursor()
-            
-            updates = 0
-            for row in range(self.review_table.rowCount()):
-                chest_id = int(self.review_table.item(row, 0).text())
-                new_name = self.review_table.item(row, 1).text().strip()
-                
-                # Update database
-                cursor.execute('''
-                    UPDATE chests 
-                    SET player_name = ? 
-                    WHERE id = ?
-                ''', (new_name, chest_id))
-                updates += 1
-            
-            conn.commit()
-            conn.close()
-            
-            # Update summary tables to reflect name changes
-            self.db._update_summary(self.db.daily_db, None)
-            
-            # Refresh stats to reflect changes
-            self.refresh_stats()
-            
-            QMessageBox.information(
-                self,
-                "Success",
-                f"Updated {updates} player name(s) in the database.\n\n"
-                "Changes have been saved to today's database.\n"
-                "Statistics have been recalculated."
-            )
-            
-            self.log(f"Saved {updates} name corrections to database")
-            
+            corrected, unused = self.db.correct_player_names(corrections)
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to save corrections:\n{str(e)}")
             self.log(f"Error saving corrections: {str(e)}")
+            return
+        
+        self.refresh_stats()
+        self.refresh_review()
+        self.log(f"Saved {corrected} name correction(s) to the daily, weekly and monthly databases")
+        
+        message = (
+            f"Corrected the player name on {corrected} chest(s) in the "
+            f"daily, weekly and monthly databases."
+        )
+        leftover = [name for name in unused if self.members.member_exists(name)]
+        if leftover:
+            message += (
+                "\n\nThese names have no chests left this month but are still "
+                "on the member list. If they were misspellings, remove them "
+                "in the Members tab:\n"
+                + "\n".join(f"• {name}" for name in leftover)
+            )
+        QMessageBox.information(self, "Success", message)
     
     def add_member(self):
         """Add a new member to the list"""

@@ -8,13 +8,22 @@ from pathlib import Path
 from datetime import datetime, timedelta
 import json
 
+from scoring import is_ocr_garbage, source_of, total_points
+
 
 class DatabaseManager:
     """Manage chest tracking databases with time-based aggregation"""
     
-    def __init__(self, db_dir='databases'):
+    def __init__(self, db_dir='databases', session_date=None):
         self.db_dir = Path(db_dir)
         self.db_dir.mkdir(exist_ok=True)
+        
+        # The date this session belongs to, fixed when the app opens. The
+        # databases AND the reports both use it, so a session that runs past
+        # midnight stays entirely in the period it started in. Never use
+        # datetime.now() to work out which period a report covers.
+        # (Passing session_date is for rebuilding past reports.)
+        self.session_date = session_date or datetime.now()
         
         # Initialize current period databases
         self.daily_db = self._get_daily_db()
@@ -22,18 +31,19 @@ class DatabaseManager:
         self.monthly_db = self._get_monthly_db()
         
         self._init_databases()
-        self._cleanup_old_databases()
+        if session_date is None:
+            self._cleanup_old_databases()
     
     def _get_daily_db(self):
         """Get the current daily database path"""
-        date_str = datetime.now().strftime("%Y-%m-%d")
+        date_str = self.session_date.strftime("%Y-%m-%d")
         return self.db_dir / f"daily_{date_str}.db"
     
     def _get_weekly_db(self):
         """Get the current weekly database path"""
         # Week runs Monday 12:00 AM (midnight) to Sunday 11:59 PM
         # The week switches at Monday 12:00 AM (start of new week)
-        now = datetime.now()
+        now = self.session_date
         
         # Get the Monday of current week
         # weekday() returns 0=Monday, 6=Sunday
@@ -46,7 +56,7 @@ class DatabaseManager:
     
     def _get_monthly_db(self):
         """Get the current monthly database path"""
-        month_str = datetime.now().strftime("%Y-%m")
+        month_str = self.session_date.strftime("%Y-%m")
         return self.db_dir / f"monthly_{month_str}.db"
     
     def _init_databases(self):
@@ -129,6 +139,73 @@ class DatabaseManager:
 
             self._update_summary(db_path, new_name)
 
+    def correct_player_names(self, corrections):
+        """Correct the player name on individual chests, in the daily,
+        weekly and monthly databases together.
+
+        corrections: {chest id in the daily database: new player name}
+
+        A chest has a different id in each database, but add_chest() gives
+        it the same timestamp and type in all three, so those identify it.
+        Either every database is updated or none is.
+
+        Returns (number of chests corrected, old names that have no chests
+        left this month).
+        """
+        conn = sqlite3.connect(self.daily_db)
+        try:
+            conn.execute('ATTACH DATABASE ? AS weekly', (str(self.weekly_db),))
+            conn.execute('ATTACH DATABASE ? AS monthly', (str(self.monthly_db),))
+            
+            corrected = 0
+            old_names = set()
+            new_names = set()
+            with conn:  # one transaction across all three
+                for chest_id, new_name in corrections.items():
+                    row = conn.execute(
+                        'SELECT player_name, chest_type, timestamp '
+                        'FROM main.chests WHERE id = ?', (chest_id,)
+                    ).fetchone()
+                    if row is None or row[0] == new_name:
+                        continue
+                    old_name, chest_type, timestamp = row
+                    
+                    conn.execute(
+                        'UPDATE main.chests SET player_name = ? WHERE id = ?',
+                        (new_name, chest_id)
+                    )
+                    for period in ('weekly', 'monthly'):
+                        updated = conn.execute(
+                            f'UPDATE {period}.chests SET player_name = ? '
+                            'WHERE timestamp = ? AND chest_type = ?',
+                            (new_name, timestamp, chest_type)
+                        ).rowcount
+                        if updated != 1:
+                            raise ValueError(
+                                f"Expected one matching {period} record for "
+                                f"{old_name}'s chest at {timestamp}, found "
+                                f"{updated}. No corrections were saved."
+                            )
+                    corrected += 1
+                    old_names.add(old_name)
+                    new_names.add(new_name)
+            
+            unused = sorted(
+                name for name in old_names
+                if not conn.execute(
+                    'SELECT 1 FROM monthly.chests WHERE player_name = ? LIMIT 1',
+                    (name,)
+                ).fetchone()
+            )
+        finally:
+            conn.close()
+        
+        for db_path in (self.daily_db, self.weekly_db, self.monthly_db):
+            for name in old_names | new_names:
+                self._update_summary(db_path, name)
+        
+        return corrected, unused
+
     def _add_to_db(self, db_path, player_name, chest_type, timestamp):
         """Add a chest entry to a specific database"""
         conn = sqlite3.connect(db_path)
@@ -196,134 +273,51 @@ class DatabaseManager:
         return self._get_stats(self.monthly_db)
     
     def _get_stats(self, db_path):
-        """Get statistics from a specific database"""
+        """Get statistics from a specific database.
+
+        Counts come straight from the chests table - the same rows the
+        leadership reports use - rather than the player_summary table.
+        """
         if not db_path.exists():
             return {}
         
         conn = sqlite3.connect(db_path)
         cursor = conn.cursor()
-        
-        cursor.execute('SELECT player_name, total_chests, chest_types FROM player_summary')
+        cursor.execute('''
+            SELECT player_name, chest_type, COUNT(*)
+            FROM chests
+            GROUP BY player_name, chest_type
+            ORDER BY player_name, MIN(id)
+        ''')
         results = cursor.fetchall()
-        
-        # List of chest name prefixes to filter out (OCR artifacts)
-        chest_name_prefixes = [
-            'Fire Chest', 'Stone Chest', 'Barbarian Chest', 'Bone Chest',
-            'Cobra Chest', 'Orc Chest', 'Elegant Chest', 'Infernal Chest',
-            'Mayan Chest', 'Gnome Workshop Chest', 'Gladiator\'s Chest'
-        ]
+        conn.close()
         
         stats = {}
-        for player_name, total_chests, chest_types_json in results:
-            raw_chest_types = json.loads(chest_types_json) if chest_types_json else {}
+        for player_name, chest_type, count in results:
+            player = stats.setdefault(player_name, {
+                'total_chests': 0,
+                'chest_types': {},      # grouped by source, for display
+                'raw_chest_types': {},  # exactly as stored, for scoring
+                'total_points': 0       # filled in by get_detailed_stats()
+            })
+            player['total_chests'] += count
+            player['raw_chest_types'][chest_type] = count
             
-            # Normalize chest types by extracting source portion (after " - ")
-            # This groups "Barbarian Chest - Level 5 Crypt" and "Bone Chest - Level 5 Crypt" 
-            # into a single "Level 5 Crypt" entry
-            normalized_chest_types = {}
-            for chest_type, count in raw_chest_types.items():
-                # Skip obvious OCR garbage
-                if (chest_type.startswith('From:') or 
-                    chest_type in ['Clan', 'ar', 'lar', ''] or
-                    len(chest_type) < 3):
-                    continue
-                
-                # Skip standalone chest name prefixes (OCR picked up just the name without source)
-                if chest_type in chest_name_prefixes:
-                    continue
-                
-                # Extract source portion if format is "Name - Source"
-                if " - " in chest_type:
-                    normalized_name = chest_type.split(" - ", 1)[1]
-                else:
-                    normalized_name = chest_type
-                
-                # Add to normalized dict, combining counts
-                if normalized_name in normalized_chest_types:
-                    normalized_chest_types[normalized_name] += count
-                else:
-                    normalized_chest_types[normalized_name] = count
-            
-            stats[player_name] = {
-                'total_chests': total_chests,
-                'chest_types': normalized_chest_types,
-                'total_points': 0  # Will be calculated by caller with point values
-            }
+            # Group "Barbarian Chest - Level 5 Crypt" and "Bone Chest -
+            # Level 5 Crypt" into a single "Level 5 Crypt" entry
+            if not is_ocr_garbage(chest_type):
+                source = source_of(chest_type)
+                player['chest_types'][source] = player['chest_types'].get(source, 0) + count
         
-        conn.close()
         return stats
     
     def get_detailed_stats(self, db_path, point_values):
         """Get detailed statistics with points calculation"""
-        if not db_path.exists():
-            return {}
-        
         stats = self._get_stats(db_path)
-        
-        # Create case-insensitive lookup dictionary
-        case_insensitive_points = {k.lower(): v for k, v in point_values.items()}
-        
-        # List of chest name prefixes to filter out (should match _get_stats)
-        chest_name_prefixes = [
-            'fire chest', 'stone chest', 'barbarian chest', 'bone chest',
-            'cobra chest', 'orc chest', 'elegant chest', 'infernal chest',
-            'mayan chest', 'gnome workshop chest', 'gladiator\'s chest'
-        ]
-        
-        # Calculate points for each player
-        for player_name, player_data in stats.items():
-            total_points = 0
-            for chest_type, count in player_data['chest_types'].items():
-                # Skip obvious OCR garbage
-                if (chest_type.startswith('From:') or 
-                    chest_type in ['Clan', 'ar', 'lar'] or
-                    chest_type.lower() in chest_name_prefixes):
-                    print(f"DEBUG: Skipping OCR garbage: '{chest_type}'")
-                    continue
-                
-                # Fix common OCR errors: letter O -> digit 0
-                corrected_type = chest_type.replace(' 1o ', ' 10 ').replace(' 2o ', ' 20 ')
-                corrected_type = corrected_type.replace('Level 1o ', 'Level 10 ')
-                corrected_type = corrected_type.replace('Level 2o ', 'Level 20 ')
-                corrected_type = corrected_type.replace('Level 10o ', 'Level 100 ')
-                
-                # Try case-insensitive match
-                points = case_insensitive_points.get(corrected_type.lower(), None)
-                
-                # If no exact match, try to extract the source portion (after " - ")
-                if points is None and " - " in corrected_type:
-                    source_portion = corrected_type.split(" - ", 1)[1]
-                    points = case_insensitive_points.get(source_portion.lower(), None)
-                    if points:
-                        print(f"DEBUG: Matched '{chest_type}' via source portion '{source_portion}' = {points}")
-                
-                # If still no match, try to match just the first part (before " - ")
-                if points is None and " - " in corrected_type:
-                    chest_name_portion = corrected_type.split(" - ", 1)[0]
-                    points = case_insensitive_points.get(chest_name_portion.lower(), None)
-                    if points:
-                        print(f"DEBUG: Matched '{chest_type}' via chest name '{chest_name_portion}' = {points}")
-                
-                # Try fuzzy match for truncated text (e.g., "Ancien" -> "Ancient")
-                if points is None:
-                    for key, value in case_insensitive_points.items():
-                        # Check if the key starts with the corrected type (truncation match)
-                        if key.startswith(corrected_type.lower()) or corrected_type.lower().startswith(key):
-                            points = value
-                            print(f"DEBUG: Fuzzy matched '{chest_type}' to '{key}' = {points}")
-                            break
-                
-                # Default to 10 points if no match found
-                if points is None:
-                    print(f"DEBUG: No match found for '{chest_type}', defaulting to 10 points")
-                    points = 10
-                else:
-                    print(f"DEBUG: {player_name} - {chest_type} x{count} = {points} points each")
-                
-                total_points += points * count
-            player_data['total_points'] = total_points
-            print(f"DEBUG: {player_name} total points = {total_points}")
-        
+        for player_data in stats.values():
+            player_data['total_points'] = total_points(
+                player_data['raw_chest_types'], point_values
+            )
         return stats
     
     def get_all_chests(self, db_path):
@@ -353,6 +347,10 @@ class DatabaseManager:
         cutoff_date = datetime.now() - timedelta(days=30)
         
         for db_file in self.db_dir.glob("*.db"):
+            # Never delete the member roster and blocklist
+            if db_file.name == "members.db":
+                continue
+            
             # Get file modification time
             mtime = datetime.fromtimestamp(db_file.stat().st_mtime)
             

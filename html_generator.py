@@ -22,7 +22,7 @@ class HTMLGenerator:
         """Generate daily HTML report"""
         from datetime import timedelta
         
-        current_date = datetime.now()
+        current_date = self.db.session_date
         date_str = current_date.strftime("%Y-%m-%d")
         filename = f"daily_report_{date_str}.html"
         
@@ -68,7 +68,7 @@ class HTMLGenerator:
         zero indistinguishable from not being a member, and harder to spot
         than falling just short of a requirement.
         """
-        current_date = datetime.now()
+        current_date = self.db.session_date
         
         # Calculate week string using same method as database (Monday as first day)
         days_since_monday = current_date.weekday()
@@ -122,7 +122,7 @@ class HTMLGenerator:
         """Generate monthly HTML report"""
         from dateutil.relativedelta import relativedelta
         
-        current_date = datetime.now()
+        current_date = self.db.session_date
         month_str = current_date.strftime("%Y-%m")
         filename = f"monthly_report_{month_str}.html"
         
@@ -160,7 +160,7 @@ class HTMLGenerator:
     
     def generate_index(self):
         """Generate index.html landing page"""
-        current_date = datetime.now()
+        current_date = self.db.session_date
         date_str = current_date.strftime("%Y-%m-%d")
         
         # Calculate week string using same method as database (Monday as first day)
@@ -346,7 +346,8 @@ class HTMLGenerator:
             self.db.daily_db,
             self.db.weekly_db,
             self.db.monthly_db,
-            point_values
+            point_values,
+            self.db.session_date
         )
         
         # Generate all 5 variants
@@ -364,7 +365,7 @@ class HTMLGenerator:
         members = members_manager.get_all_members()
         
         # Get last week's database path using same method as database
-        current_date = datetime.now()
+        current_date = self.db.session_date
         days_since_monday = current_date.weekday()
         this_week_start = current_date - timedelta(days=days_since_monday)
         last_week_start = this_week_start - timedelta(weeks=1)
@@ -627,7 +628,7 @@ class HTMLGenerator:
     def _generate_members_html(self, member_stats, sort_by, filename, title):
         """Generate a member report HTML file sorted by specified column"""
         # Calculate current week string for chest types link
-        current_date = datetime.now()
+        current_date = self.db.session_date
         days_since_monday = current_date.weekday()
         week_start = current_date - timedelta(days=days_since_monday)
 
@@ -824,7 +825,7 @@ class HTMLGenerator:
     
     def generate_weekly_chest_types_report(self):
         """Generate weekly chest type summary report (anonymous - no player names)"""
-        current_date = datetime.now()
+        current_date = self.db.session_date
 
         days_since_monday = current_date.weekday()
         week_start = current_date - timedelta(days=days_since_monday)

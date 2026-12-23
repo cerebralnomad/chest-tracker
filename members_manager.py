@@ -6,7 +6,9 @@ Manages the master list of clan members
 import sqlite3
 import json
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
+
+from scoring import total_points
 
 
 class MembersManager:
@@ -253,42 +255,16 @@ class MembersManager:
     
     def _calculate_points(self, chests, point_values):
         """Calculate total points from chest list"""
-        # Create case-insensitive lookup dictionary
-        case_insensitive_points = {k.lower(): v for k, v in point_values.items()}
-        
-        total = 0
-        for chest in chests:
-            chest_type = chest['type']
-            count = chest['count']
-            
-            # Try case-insensitive match first
-            points = case_insensitive_points.get(chest_type.lower(), None)
-            
-            # If no exact match, try to extract the source portion (after " - ")
-            if points is None and " - " in chest_type:
-                source_portion = chest_type.split(" - ", 1)[1]
-                points = case_insensitive_points.get(source_portion.lower(), None)
-            
-            # If still no match, try to match just the first part (before " - ")
-            if points is None and " - " in chest_type:
-                chest_name_portion = chest_type.split(" - ", 1)[0]
-                points = case_insensitive_points.get(chest_name_portion.lower(), None)
-            
-            # Default to 10 points if no match found
-            if points is None:
-                points = 10
-            
-            total += points * count
-        return total
+        return total_points({c['type']: c['count'] for c in chests}, point_values)
     
-    def get_all_member_stats(self, daily_db, weekly_db, monthly_db, point_values):
-        """Get statistics for all members"""
+    def get_all_member_stats(self, daily_db, weekly_db, monthly_db, point_values, session_date=None):
+        """Get statistics for all members. session_date is the date the
+        reports are for (DatabaseManager.session_date)."""
         members = self.get_all_members()
         stats = []
         
         # Calculate last week's database path using same method as database
-        from datetime import datetime, timedelta
-        current_date = datetime.now()
+        current_date = session_date or datetime.now()
         days_since_monday = current_date.weekday()
         this_week_start = current_date - timedelta(days=days_since_monday)
         last_week_start = this_week_start - timedelta(weeks=1)

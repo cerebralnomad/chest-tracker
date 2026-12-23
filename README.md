@@ -170,6 +170,28 @@ This will:
    - **Weekly Report**: Monday 12:00 AM - Sunday 11:59 PM
    - **Monthly Report**: Full calendar month
 
+### Correcting Player Names
+
+In the Review Data tab, click "Refresh Data", double-click a player name to edit it,
+then click "Save Changes to Database". The correction is saved to the daily, weekly and
+monthly databases together. Only chests from the current session's day are listed.
+
+### Sessions That Run Past Midnight
+
+Every chest in a session counts toward the day, week and month in which the app was
+opened. To start counting toward the new day, close and reopen the app.
+
+### Rebuilding Past Reports
+
+To rebuild a past day's daily, weekly and monthly reports from the saved databases,
+close the app and run:
+
+```bash
+python3 rebuild_reports.py 2026-12-20
+```
+
+This works while the databases still exist (about 30 days).
+
 ### Managing Members
 
 The Members tab allows you to maintain a master list of all clan members:
@@ -310,6 +332,9 @@ chest_tracker/
 ├── chest_tracker.py          # Main PyQt6 application
 ├── database_manager.py       # Database operations
 ├── members_manager.py        # Member list management
+├── scoring.py                # Point calculation
+├── rebuild_reports.py        # Rebuild a past day's reports
+├── check_names.py            # Find name differences between databases (read-only)
 ├── html_generator.py         # HTML report generation
 ├── requirements.txt          # Python dependencies
 ├── config.json              # Application configuration (auto-created)
