@@ -249,6 +249,16 @@ Generated reports are saved in the `html_reports/` directory:
   - Access directly via URL (not linked from public pages)
   - Shows all members with their activity across all time periods
 
+**Resources Page** (linked from index.html):
+- **resources.html**: A page of links and guides for your clan. The tracker does
+  not generate it, so the dashboard's "Resources" button leads nowhere until you
+  create it. Start from the template:
+  ```bash
+  cp resources_template.html html_reports/resources.html
+  ```
+  Then put in your clan's name and links (instructions are at the top of the
+  file). Your copy is in `.gitignore`, so it stays private.
+
 All files are:
 - **Self-contained**: All CSS and JavaScript included
 - **No external dependencies**: Can be uploaded anywhere
@@ -337,6 +347,7 @@ chest_tracker/
 ├── check_names.py            # Find name differences between databases (read-only)
 ├── html_generator.py         # HTML report generation
 ├── requirements.txt          # Python dependencies
+├── resources_template.html   # Starting point for html_reports/resources.html
 ├── config.json              # Application configuration (auto-created)
 ├── databases/               # SQLite databases (auto-created)
 │   ├── members.db           # Master member list

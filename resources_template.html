@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<!--
+    Resources page template for the Total Battle Chest Tracker
+    ===========================================================
+
+    The dashboard (index.html) has a "Resources" button that links to
+    resources.html. The tracker does not generate that page, so make your own
+    from this template:
+
+        cp resources_template.html html_reports/resources.html
+
+    Then edit html_reports/resources.html:
+      1. Replace "Your Clan" with your clan's name (search for YOUR CLAN).
+      2. Replace each href="#" with a real link, and edit its description.
+         Delete any item or section you don't need; copy an item to add more.
+      3. Upload it to your web server with the other reports.
+
+    resources.html is listed in .gitignore, so your edited copy stays private.
+    Items marked class="resource-item placeholder" are shown greyed out until
+    you give them a real link; remove "placeholder" when you do.
+-->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clan Resources</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+            color: #e4e4e4;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .background-pattern {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image:
+                repeating-linear-gradient(45deg, transparent, transparent 35px, rgba(255,255,255,.02) 35px, rgba(255,255,255,.02) 70px);
+            pointer-events: none;
+            z-index: -1;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: rgba(30, 30, 46, 0.9);
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+            padding-bottom: 30px;
+            border-bottom: 3px solid #ffd700;
+        }
+
+        .main-title {
+            font-size: 3em;
+            background: linear-gradient(135deg, #ffd700 0%, #ffed4e 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 10px;
+        }
+
+        .sub-title {
+            color: #ffd700;
+            font-size: 1.5em;
+            font-weight: 300;
+        }
+
+        .tagline {
+            color: #999;
+            font-size: 0.9em;
+            margin-top: 10px;
+        }
+
+        .back-link {
+            display: inline-block;
+            margin-bottom: 30px;
+            padding: 12px 30px;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: #ffd700;
+            text-decoration: none;
+            border-radius: 8px;
+            font-weight: 700;
+            transition: all 0.3s ease;
+        }
+
+        .back-link:hover {
+            background: linear-gradient(135deg, #2a5298 0%, #3a72b8 100%);
+            transform: translateY(-2px);
+        }
+
+        .section {
+            background: rgba(255,255,255,0.05);
+            border-radius: 10px;
+            padding: 30px;
+            margin-bottom: 30px;
+            border-left: 4px solid #ffd700;
+        }
+
+        .section-title {
+            color: #ffd700;
+            font-size: 1.8em;
+            font-weight: 700;
+            margin-bottom: 20px;
+        }
+
+        .section-intro {
+            line-height: 1.6;
+            margin-bottom: 20px;
+        }
+
+        .resource-list {
+            list-style: none;
+            padding: 0;
+        }
+
+        .resource-item {
+            background: rgba(0,0,0,0.3);
+            padding: 20px;
+            margin-bottom: 15px;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+        }
+
+        .resource-item:hover {
+            background: rgba(255,215,0,0.1);
+            transform: translateX(5px);
+        }
+
+        .resource-link {
+            color: #ffd700;
+            text-decoration: none;
+            font-size: 1.2em;
+            font-weight: 700;
+            display: block;
+            margin-bottom: 10px;
+            transition: color 0.3s ease;
+            overflow-wrap: anywhere;
+        }
+
+        .resource-link:hover {
+            color: #ffed4e;
+        }
+
+        .resource-description {
+            color: #e4e4e4;
+            font-size: 0.95em;
+            line-height: 1.6;
+        }
+
+        /* An item still waiting for a real link */
+        .placeholder {
+            opacity: 0.5;
+        }
+
+        .placeholder .resource-link {
+            pointer-events: none;
+        }
+
+        .placeholder .resource-link::after {
+            content: " (link not set yet)";
+            font-size: 0.75em;
+            font-weight: 400;
+            color: #999;
+        }
+
+        .info-box {
+            background: rgba(255,215,0,0.1);
+            border-left: 4px solid #ffd700;
+            padding: 20px;
+            margin: 20px 0 30px;
+            border-radius: 5px;
+        }
+
+        .info-box p {
+            margin: 10px 0;
+            color: #e4e4e4;
+            line-height: 1.6;
+        }
+
+        .footer {
+            text-align: center;
+            margin-top: 40px;
+            padding-top: 20px;
+            border-top: 1px solid rgba(255,255,255,0.1);
+            color: #999;
+        }
+
+        @media (max-width: 600px) {
+            body { padding: 10px; }
+            .container { padding: 20px 16px; border-radius: 12px; }
+            .main-title { font-size: 2em; }
+            .sub-title { font-size: 1.2em; }
+            .section { padding: 20px 16px; }
+            .section-title { font-size: 1.4em; }
+            .resource-item { padding: 16px; }
+            .resource-item:hover { transform: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="background-pattern"></div>
+
+    <div class="container">
+        <header class="header">
+            <h1 class="main-title">⚔️ TOTAL BATTLE</h1>
+            <!-- YOUR CLAN: replace with your clan's name -->
+            <h2 class="sub-title">Your Clan - Information and Resources</h2>
+            <div class="tagline">Helpful guides and links for clan members</div>
+        </header>
+
+        <a href="index.html" class="back-link">← Back to Dashboard</a>
+
+        <div class="info-box">
+            <p><strong>ℹ️ About This Page:</strong></p>
+            <p>Here you will find helpful resources, guides, and links to improve your Total Battle gameplay and help our clan succeed.</p>
+        </div>
+
+        <!-- Clan section: the Point Values link works as-is (the tracker generates point_values.html) -->
+        <div class="section">
+            <h2 class="section-title">🏰 Clan Resources</h2>
+            <ul class="resource-list">
+                <li class="resource-item">
+                    <a href="point_values.html" class="resource-link">Chest Point Values →</a>
+                    <p class="resource-description">The points each chest type is worth in our clan rankings.</p>
+                </li>
+                <li class="resource-item placeholder">
+                    <a href="#" class="resource-link">Clan Rules and Requirements →</a>
+                    <p class="resource-description">Clan rules, weekly point requirements and what is expected of active members.</p>
+                </li>
+                <li class="resource-item placeholder">
+                    <a href="#" class="resource-link">Clan Discord →</a>
+                    <p class="resource-description">Invite link to the clan's chat server.</p>
+                </li>
+            </ul>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">🛠️ Tools and Calculators</h2>
+            <ul class="resource-list">
+                <li class="resource-item placeholder">
+                    <a href="#" class="resource-link">Troop Stack Calculator →</a>
+                    <p class="resource-description">Work out troop stacks for attacking monsters and other players.</p>
+                </li>
+                <li class="resource-item placeholder">
+                    <a href="#" class="resource-link">Citadel Calculator →</a>
+                    <p class="resource-description">Plan your troops for Citadel attacks.</p>
+                </li>
+            </ul>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">📖 Guides</h2>
+            <p class="section-intro">Guides your members find useful: new player tips, events, building order and so on.</p>
+            <ul class="resource-list">
+                <li class="resource-item placeholder">
+                    <a href="#" class="resource-link">New Player Guide →</a>
+                    <p class="resource-description">Tips for players who are just starting out.</p>
+                </li>
+                <li class="resource-item placeholder">
+                    <a href="#" class="resource-link">Event Guide →</a>
+                    <p class="resource-description">How to get the most out of recurring events.</p>
+                </li>
+            </ul>
+        </div>
+
+        <!--
+            To add an item, copy this block into a section's <ul>:
+
+            <li class="resource-item">
+                <a href="https://example.com/" class="resource-link">Link Title →</a>
+                <p class="resource-description">What the link is for.</p>
+            </li>
+        -->
+
+        <footer class="footer">
+            <p>Total Battle - Information and Resources</p>
+        </footer>
+    </div>
+</body>
+</html>
